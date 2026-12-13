@@ -40,3 +40,10 @@ export {
   type Attribution,
   type MergedCitation,
 } from './merge.js';
+
+export {
+  envelopeFromAnthropic,
+  toAnthropicDocuments,
+  type AnthropicDocumentBlock,
+  type AnthropicReturnOptions,
+} from './anthropic.js';

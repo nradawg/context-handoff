@@ -98,6 +98,32 @@ Upward, a return that is trimmed to the first N citations looks complete to the 
 
 A handoff is received at most once. Ids are derived rather than random so a pinned `sessionId` reproduces a whole run, but the session id is part of that derivation: without it, two supervisors doing identical work over the same ledger derive identical handoff ids and would accept each other's returns. `abandon()` closes an id for a child that crashed, so a late return cannot be folded in after the parent moved on.
 
+## Using it with the Anthropic Messages API
+
+With citations enabled, the Messages API names a cited document by `document_index`, its position among the document blocks of that one request. That index is a child local label, so the same rule applies: it is translated through the handoff that built the request and nothing else.
+
+```ts
+import { envelopeFromAnthropic, toAnthropicDocuments } from 'context-handoff';
+
+const handoff = session.open({ child: 'reader', refs: ['kb/theta', 'kb/iota'] });
+
+const reply = await client.messages.create({
+  model,
+  max_tokens: 1024,
+  messages: [{
+    role: 'user',
+    content: [...toAnthropicDocuments(handoff.payload), { type: 'text', text: question }],
+  }],
+});
+
+const resolved = session.receive(envelopeFromAnthropic(handoff, reply));
+resolved.citations[0].ref;   // the parent ref, with the quoted text checked against it
+```
+
+`toAnthropicDocuments` emits one plain text document block per label, titled with the label. `envelopeFromAnthropic` reads the `char_location` citations off the reply's text blocks and joins the text into `summary`. It refuses with `malformed-return` when an index is outside the handoff, when the title at an index is not the label that was sent, or when the reply carries a citation type other than `char_location`. If the request has other document blocks ahead of the handoff's, pass `{ firstDocumentIndex }`.
+
+The API's character offsets are not forwarded as spans, because they are not documented as UTF-16 offsets and this library verifies spans in UTF-16. The quoted text is forwarded and `receive()` checks that it occurs in the document. There are no adapters for other providers yet.
+
 ## Known limitations
 
 **Spans are UTF-16 code unit offsets.** That is what `String.prototype.slice` uses, so verification is exact, but a child counting in code points or in bytes will produce offsets that fail the bounds check or match the wrong text. Prefer quotes over spans when the child cannot be relied on to count the same way.
@@ -114,7 +140,7 @@ A handoff is received at most once. Ids are derived rather than random so a pinn
 
 ```bash
 npm install
-npm test   # 101 tests: aliasing, fan-in collapse, rebinding, budgets, malformed returns
+npm test   # 112 tests: aliasing, fan-in collapse, rebinding, budgets, malformed returns, Anthropic adapter
 ```
 
 ## License
